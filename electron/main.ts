@@ -193,6 +193,9 @@ function createTray(): void {
   const icon = nativeImage.createFromDataURL(TRAY_ICON_DATA_URL);
   tray = new Tray(icon);
   tray.setToolTip('EMBEBI - Đang chạy ngầm');
+  const resetCmdPath = path.join(app.getAppPath(), 'reset_CDM.bat');
+  const hasResetCmd = !app.isPackaged && fs.existsSync(resetCmdPath);
+
   const menu = Menu.buildFromTemplate([
     {
       label: 'Mở EMBEBI',
@@ -201,10 +204,31 @@ function createTray(): void {
         mainWindow?.focus();
       },
     },
+    ...(hasResetCmd
+      ? [
+          {
+            label: 'Chạy reset_CDM (Mở cửa sổ CMD)',
+            click: async () => {
+              isRestartingForUpdate = true;
+              isQuitting = true;
+              tunnelManager.detachForRestart();
+              syncPowerBlocker('stopped');
+              await shareServer.stop();
+              await adminServer.stop();
+              app.releaseSingleInstanceLock();
+              spawn('cmd.exe', ['/c', 'start', '""', resetCmdPath], {
+                detached: true,
+                stdio: 'ignore',
+              }).unref();
+              app.exit(0);
+            },
+          },
+        ]
+      : []),
     {
-      label: 'Khởi động lại Quick Tunnel',
+      label: 'Đổi link Quick Tunnel mới',
       click: () => {
-        tunnelManager.start(store.getSettings()).catch(() => {});
+        tunnelManager.start(store.getSettings(), true).catch(() => {});
       },
     },
     { type: 'separator' },
