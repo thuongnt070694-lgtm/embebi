@@ -230,8 +230,14 @@ export default function App() {
       ? settings.vercelPortalUrl.trim().replace(/\/+$/, '')
       : '';
   const getDirectShareUrl = (share: SharedAlbum) => `${basePublicUrl}/s/${share.slug}`;
-  const getShareUrl = (share: SharedAlbum) =>
-    vercelBase ? `${vercelBase}/s/${share.slug}` : getDirectShareUrl(share);
+  const getShareUrl = (share: SharedAlbum) => {
+    if (!vercelBase) return getDirectShareUrl(share);
+    const clean = `${vercelBase}/s/${share.slug}`;
+    if (vercelSync?.storageMode !== 'redis' && tunnel?.publicUrl) {
+      return `${clean}?t=${encodeURIComponent(tunnel.publicUrl)}`;
+    }
+    return clean;
+  };
 
   const copyLink = async (url: string) => {
     await navigator.clipboard.writeText(url);

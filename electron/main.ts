@@ -467,7 +467,7 @@ if (!gotLock) {
       if (tunnelManager.getStatus().state === 'connected') {
         syncToVercelPortal().catch(() => {});
       }
-    }, 60_000);
+    }, 25_000);
     tunnelManager.on('logs', (logs) => {
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('tunnel:logsChanged', logs);

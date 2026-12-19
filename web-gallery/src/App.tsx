@@ -44,6 +44,21 @@ function getSlugFromLocation(): string {
   return params.get('s') || '';
 }
 
+function getFallbackTunnelFromLocation(): string | null {
+  const params = new URLSearchParams(window.location.search);
+  const raw = params.get('t');
+  if (!raw) return null;
+  try {
+    const trimmed = raw.trim();
+    if (/^https:\/\/[a-zA-Z0-9.-]+/.test(trimmed)) {
+      return trimmed.replace(/\/+$/, '');
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 function isDirectAgentHost(): boolean {
   const host = window.location.hostname;
   return host === '127.0.0.1' || host === 'localhost' || host.endsWith('.trycloudflare.com');
@@ -74,7 +89,31 @@ function modeText(mode: DownloadMode): string {
   }
 }
 
-function withAuthQuery(url: string, apiBase: string, unlockToken: string | null, viewerToken: string | null): string {
+async function fetchJsonSafe<T = any>(
+  url: string,
+  init?: RequestInit
+): Promise<{ ok: boolean; status: number; data: T | null; errorText?: string }> {
+  const res = await fetch(url, init);
+  const text = await res.text();
+  try {
+    const data = JSON.parse(text) as T;
+    return { ok: res.ok, status: res.status, data };
+  } catch {
+    return {
+      ok: false,
+      status: res.status,
+      data: null,
+      errorText: `Máy chủ trả về dữ liệu không hợp lệ (HTTP ${res.status}).`,
+    };
+  }
+}
+
+function withAuthQuery(
+  url: string,
+  apiBase: string,
+  unlockToken: string | null,
+  viewerToken: string | null
+): string {
   const full = url.startsWith('http') ? url : `${apiBase}${url}`;
   const params = new URLSearchParams();
   if (unlockToken) params.set('unlock', unlockToken);
@@ -133,7 +172,11 @@ function submitZipDownload(
 
 export default function App() {
   const slug = useMemo(() => getSlugFromLocation(), []);
-  const [apiBase, setApiBase] = useState<string>(isDirectAgentHost() ? '' : '');
+  const fallbackTunnel = useMemo(() => getFallbackTunnelFromLocation(), []);
+
+  const [apiBase, setApiBase] = useState<string>('');
+  const apiBaseRef = useRef<string>('');
+
   const [portalStatus, setPortalStatus] = useState<PortalStatus | null>(null);
   const [loadingPortal, setLoadingPortal] = useState(!isDirectAgentHost());
   const [portalError, setPortalError] = useState<string | null>(null);
@@ -142,9 +185,12 @@ export default function App() {
   const [unlockToken, setUnlockToken] = useState<string | null>(() =>
     slug ? sessionStorage.getItem(`embebi_unlock_${slug}`) : null
   );
+  const unlockTokenRef = useRef<string | null>(unlockToken);
+
   const [viewerToken, setViewerToken] = useState<string | null>(() =>
     localStorage.getItem('embebi_viewer_token')
   );
+  const viewerTokenRef = useRef<string | null>(viewerToken);
 
   const [meta, setMeta] = useState<PublicAlbumMeta | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -175,61 +221,34 @@ export default function App() {
   } | null>(null);
   const cancelBatchRef = useRef(false);
 
-  const authHeaders = useCallback((): Record<string, string> => {
+  const getAuthHeaders = useCallback((): Record<string, string> => {
     const h: Record<string, string> = {};
-    if (unlockToken) h['X-Embebi-Unlock'] = unlockToken;
-    if (viewerToken) h['X-Embebi-Viewer'] = viewerToken;
+    if (unlockTokenRef.current) h['X-Embebi-Unlock'] = unlockTokenRef.current;
+    if (viewerTokenRef.current) h['X-Embebi-Viewer'] = viewerTokenRef.current;
     return h;
-  }, [unlockToken, viewerToken]);
-
-  const resolvePortal = useCallback(async (): Promise<string | null> => {
-    if (isDirectAgentHost()) {
-      setApiBase('');
-      setLoadingPortal(false);
-      return '';
-    }
-    setLoadingPortal(true);
-    setPortalError(null);
-    try {
-      const res = await fetch(`/api/tunnel${slug ? `?slug=${encodeURIComponent(slug)}` : ''}`);
-      const data = (await res.json()) as PortalStatus;
-      setPortalStatus(data);
-      if (!data.online || !data.tunnelUrl) {
-        setApiBase('');
-        return null;
-      }
-      setApiBase(data.tunnelUrl);
-      return data.tunnelUrl;
-    } catch {
-      setPortalError('Không thể kết nối máy chủ điều phối EMBEBI.');
-      return null;
-    } finally {
-      setLoadingPortal(false);
-    }
-  }, [slug]);
+  }, []);
 
   const loadMeta = useCallback(
-    async (baseOverride?: string) => {
+    async (baseUrl: string) => {
       if (!slug) {
+        setLoadingMeta(false);
+        return;
+      }
+      if (!isDirectAgentHost() && !baseUrl) {
         setLoadingMeta(false);
         return;
       }
       setLoadingMeta(true);
       try {
-        const base = baseOverride !== undefined ? baseOverride : apiBase;
-        if (!isDirectAgentHost() && !base) {
-          setLoadingMeta(false);
-          return;
-        }
-        const res = await fetch(`${base}/api/s/${encodeURIComponent(slug)}/meta`, {
-          headers: authHeaders(),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          setError(data.error || 'Không thể mở album.');
+        const res = await fetchJsonSafe<PublicAlbumMeta & { error?: string }>(
+          `${baseUrl}/api/s/${encodeURIComponent(slug)}/meta`,
+          { headers: getAuthHeaders() }
+        );
+        if (!res.ok || !res.data) {
+          setError(res.data?.error || res.errorText || 'Không thể mở album.');
           setMeta(null);
         } else {
-          setMeta(data as PublicAlbumMeta);
+          setMeta(res.data);
           setError(null);
         }
       } catch {
@@ -238,52 +257,118 @@ export default function App() {
         setLoadingMeta(false);
       }
     },
-    [slug, apiBase, authHeaders]
+    [slug, getAuthHeaders]
   );
-
-  useEffect(() => {
-    resolvePortal().then((resolvedBase) => {
-      if (slug && resolvedBase !== null) {
-        loadMeta(resolvedBase);
-      } else if (slug && isDirectAgentHost()) {
-        loadMeta('');
-      } else {
-        setLoadingMeta(false);
-      }
-    });
-  }, [slug, resolvePortal, loadMeta]);
 
   const loadPhotos = useCallback(
     async (offset: number, reset = false, activeFilter = filter) => {
       if (!slug) return;
+      const base = apiBaseRef.current;
+      if (!isDirectAgentHost() && !base) return;
+
       setLoadingPhotos(true);
       try {
-        const res = await fetch(
-          `${apiBase}/api/s/${encodeURIComponent(slug)}/photos?offset=${offset}&limit=60&filter=${activeFilter}`,
-          { headers: authHeaders() }
+        const res = await fetchJsonSafe<{
+          items: PublicMediaItem[];
+          total: number;
+          viewerToken?: string;
+          nextOffset: number | null;
+        }>(
+          `${base}/api/s/${encodeURIComponent(slug)}/photos?offset=${offset}&limit=60&filter=${activeFilter}`,
+          { headers: getAuthHeaders() }
         );
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.viewerToken) {
-          localStorage.setItem('embebi_viewer_token', data.viewerToken);
-          setViewerToken(data.viewerToken);
+        if (!res.ok || !res.data) return;
+
+        const vTok = res.data.viewerToken || viewerTokenRef.current;
+        if (res.data.viewerToken) {
+          localStorage.setItem('embebi_viewer_token', res.data.viewerToken);
+          viewerTokenRef.current = res.data.viewerToken;
+          setViewerToken(res.data.viewerToken);
         }
-        const mapped: PublicMediaItem[] = (data.items as PublicMediaItem[]).map((it) => ({
+
+        const mapped: PublicMediaItem[] = res.data.items.map((it) => ({
           ...it,
-          thumbUrl: withAuthQuery(it.thumbUrl, apiBase, unlockToken, data.viewerToken || viewerToken),
-          previewUrl: withAuthQuery(it.previewUrl, apiBase, unlockToken, data.viewerToken || viewerToken),
+          thumbUrl: withAuthQuery(it.thumbUrl, base, unlockTokenRef.current, vTok),
+          previewUrl: withAuthQuery(it.previewUrl, base, unlockTokenRef.current, vTok),
           downloadUrl: it.downloadUrl
-            ? withAuthQuery(it.downloadUrl, apiBase, unlockToken, data.viewerToken || viewerToken)
+            ? withAuthQuery(it.downloadUrl, base, unlockTokenRef.current, vTok)
             : null,
         }));
         setPhotos((prev) => (reset ? mapped : [...prev, ...mapped]));
-        setNextOffset(data.nextOffset);
+        setNextOffset(res.data.nextOffset);
       } finally {
         setLoadingPhotos(false);
       }
     },
-    [slug, apiBase, filter, authHeaders, unlockToken, viewerToken]
+    [slug, filter, getAuthHeaders]
   );
+
+  const resolvePortalAndInit = useCallback(async () => {
+    if (isDirectAgentHost()) {
+      apiBaseRef.current = '';
+      setApiBase('');
+      setLoadingPortal(false);
+      if (slug) await loadMeta('');
+      else setLoadingMeta(false);
+      return;
+    }
+
+    setLoadingPortal(true);
+    setPortalError(null);
+    try {
+      const res = await fetchJsonSafe<PortalStatus>(
+        `/api/tunnel${slug ? `?slug=${encodeURIComponent(slug)}` : ''}`
+      );
+      if (!res.ok || !res.data) {
+        if (fallbackTunnel) {
+          apiBaseRef.current = fallbackTunnel;
+          setApiBase(fallbackTunnel);
+          setPortalStatus({ online: true, tunnelUrl: fallbackTunnel, albums: [] });
+          if (slug) await loadMeta(fallbackTunnel);
+          return;
+        }
+        setPortalError(res.errorText || 'Không thể kết nối máy chủ điều phối EMBEBI.');
+        setLoadingMeta(false);
+        return;
+      }
+
+      const data = res.data;
+      if ((!data.online || !data.tunnelUrl) && fallbackTunnel) {
+        apiBaseRef.current = fallbackTunnel;
+        setApiBase(fallbackTunnel);
+        setPortalStatus({ ...data, online: true, tunnelUrl: fallbackTunnel });
+        if (slug) await loadMeta(fallbackTunnel);
+        return;
+      }
+
+      setPortalStatus(data);
+      if (data.online && data.tunnelUrl) {
+        apiBaseRef.current = data.tunnelUrl;
+        setApiBase(data.tunnelUrl);
+        if (slug) await loadMeta(data.tunnelUrl);
+      } else {
+        apiBaseRef.current = '';
+        setApiBase('');
+        setLoadingMeta(false);
+      }
+    } catch {
+      if (fallbackTunnel) {
+        apiBaseRef.current = fallbackTunnel;
+        setApiBase(fallbackTunnel);
+        setPortalStatus({ online: true, tunnelUrl: fallbackTunnel, albums: [] });
+        if (slug) await loadMeta(fallbackTunnel);
+      } else {
+        setPortalError('Không thể kết nối máy chủ điều phối EMBEBI.');
+        setLoadingMeta(false);
+      }
+    } finally {
+      setLoadingPortal(false);
+    }
+  }, [slug, fallbackTunnel, loadMeta]);
+
+  useEffect(() => {
+    resolvePortalAndInit();
+  }, [resolvePortalAndInit]);
 
   useEffect(() => {
     if (meta && meta.unlocked && !meta.paused && !meta.expired) {
@@ -300,36 +385,41 @@ export default function App() {
       setComments([]);
       return;
     }
-    fetch(`${apiBase}/api/s/${encodeURIComponent(slug)}/comments/${activePhoto.id}`, {
-      headers: authHeaders(),
-    })
-      .then((r) => (r.ok ? r.json() : { comments: [] }))
-      .then((d) => setComments(d.comments || []))
+    const base = apiBaseRef.current;
+    fetchJsonSafe<{ comments: PhotoComment[] }>(
+      `${base}/api/s/${encodeURIComponent(slug)}/comments/${activePhoto.id}`,
+      { headers: getAuthHeaders() }
+    )
+      .then((r) => setComments(r.data?.comments || []))
       .catch(() => setComments([]));
-  }, [activePhoto?.id, slug, apiBase, meta?.policy.allowReactions, authHeaders]);
+  }, [activePhoto?.id, slug, meta?.policy.allowReactions, getAuthHeaders]);
 
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
     setUnlocking(true);
     setPasswordError(null);
+    const base = apiBaseRef.current;
     try {
-      const res = await fetch(`${apiBase}/api/s/${encodeURIComponent(slug)}/unlock`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setPasswordError(data.error || 'Mật khẩu không đúng.');
-      } else {
-        if (data.unlockToken) {
-          sessionStorage.setItem(`embebi_unlock_${slug}`, data.unlockToken);
-          setUnlockToken(data.unlockToken);
+      const res = await fetchJsonSafe<{ ok?: boolean; unlockToken?: string; error?: string }>(
+        `${base}/api/s/${encodeURIComponent(slug)}/unlock`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password }),
         }
-        await loadMeta();
+      );
+      if (!res.ok || !res.data?.ok) {
+        setPasswordError(res.data?.error || res.errorText || 'Mật khẩu không đúng.');
+      } else {
+        if (res.data.unlockToken) {
+          sessionStorage.setItem(`embebi_unlock_${slug}`, res.data.unlockToken);
+          unlockTokenRef.current = res.data.unlockToken;
+          setUnlockToken(res.data.unlockToken);
+        }
+        await loadMeta(base);
       }
     } catch {
-      setPasswordError('Lỗi kết nối.');
+      setPasswordError('Lỗi kết nối tới máy chia sẻ.');
     } finally {
       setUnlocking(false);
     }
@@ -338,16 +428,18 @@ export default function App() {
   const toggleHeart = async (item: PublicMediaItem, e?: React.MouseEvent) => {
     e?.stopPropagation();
     if (!meta?.policy.allowReactions) return;
-    const res = await fetch(`${apiBase}/api/s/${encodeURIComponent(slug)}/react/${item.id}`, {
-      method: 'POST',
-      headers: authHeaders(),
-    });
-    if (!res.ok) return;
-    const updated = await res.json();
-    if (updated.viewerToken) {
-      localStorage.setItem('embebi_viewer_token', updated.viewerToken);
-      setViewerToken(updated.viewerToken);
+    const base = apiBaseRef.current;
+    const res = await fetchJsonSafe<{ hearts: number; heartedByMe: boolean; viewerToken?: string }>(
+      `${base}/api/s/${encodeURIComponent(slug)}/react/${item.id}`,
+      { method: 'POST', headers: getAuthHeaders() }
+    );
+    if (!res.ok || !res.data) return;
+    if (res.data.viewerToken) {
+      localStorage.setItem('embebi_viewer_token', res.data.viewerToken);
+      viewerTokenRef.current = res.data.viewerToken;
+      setViewerToken(res.data.viewerToken);
     }
+    const updated = res.data;
     setPhotos((prev) =>
       prev.map((p) => (p.id === item.id ? { ...p, hearts: updated.hearts, heartedByMe: updated.heartedByMe } : p))
     );
@@ -357,24 +449,28 @@ export default function App() {
     e.preventDefault();
     if (!activePhoto || !commentText.trim()) return;
     setSendingComment(true);
+    const base = apiBaseRef.current;
     try {
       if (commentAuthor.trim()) {
         localStorage.setItem('embebi_author', commentAuthor.trim());
       }
-      const res = await fetch(`${apiBase}/api/s/${encodeURIComponent(slug)}/comment/${activePhoto.id}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({
-          author: commentAuthor.trim() || 'Khách',
-          text: commentText.trim(),
-        }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setComments((prev) => [...prev, data.comment]);
+      const res = await fetchJsonSafe<{ comment: PhotoComment; commentsCount: number }>(
+        `${base}/api/s/${encodeURIComponent(slug)}/comment/${activePhoto.id}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+          body: JSON.stringify({
+            author: commentAuthor.trim() || 'Khách',
+            text: commentText.trim(),
+          }),
+        }
+      );
+      if (res.ok && res.data) {
+        const d = res.data;
+        setComments((prev) => [...prev, d.comment]);
         setCommentText('');
         setPhotos((prev) =>
-          prev.map((p) => (p.id === activePhoto.id ? { ...p, commentsCount: data.commentsCount } : p))
+          prev.map((p) => (p.id === activePhoto.id ? { ...p, commentsCount: d.commentsCount } : p))
         );
       }
     } finally {
@@ -515,7 +611,7 @@ export default function App() {
                 ? '🟢 Studio đang trực tuyến'
                 : '🟠 Studio đang ngoại tuyến'}
             </span>
-            <button className="btn" onClick={() => resolvePortal()}>
+            <button className="btn" onClick={() => resolvePortalAndInit()}>
               <RefreshCw size={14} /> Làm mới
             </button>
           </div>
@@ -533,7 +629,7 @@ export default function App() {
             type="text"
             value={manualSlug}
             onChange={(e) => setManualSlug(e.target.value)}
-            placeholder="Nhập mã album (ví dụ: auto-tmv) để mở nhanh..."
+            placeholder="Nhập mã album (ví dụ: embebi) để mở nhanh..."
             style={{
               flex: 1,
               padding: '11px 14px',
@@ -603,15 +699,7 @@ export default function App() {
           {portalError ||
             'Máy tính chia sẻ EMBEBI hiện đang tắt hoặc chưa bật Tunnel. Vui lòng thử lại sau ít phút.'}
         </p>
-        <button
-          className="btn btn-primary"
-          style={{ marginTop: 12 }}
-          onClick={() =>
-            resolvePortal().then((b) => {
-              if (b !== null) loadMeta(b);
-            })
-          }
-        >
+        <button className="btn btn-primary" style={{ marginTop: 12 }} onClick={() => resolvePortalAndInit()}>
           <RefreshCw size={14} /> Thử kết nối lại
         </button>
       </div>
@@ -624,6 +712,9 @@ export default function App() {
         <ShieldAlert size={40} color="#f59e0b" />
         <h2>Không thể mở album</h2>
         <p style={{ color: 'var(--muted)' }}>{error || 'Liên kết không hợp lệ.'}</p>
+        <button className="btn btn-primary" style={{ marginTop: 12 }} onClick={() => resolvePortalAndInit()}>
+          <RefreshCw size={14} /> Thử lại
+        </button>
       </div>
     );
   }
