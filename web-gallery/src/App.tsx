@@ -9,6 +9,7 @@ import {
   Download,
   Eye,
   Heart,
+  Image as ImageIcon,
   Lock,
   MessageSquare,
   RefreshCw,
@@ -20,7 +21,7 @@ import {
 import type { DownloadMode, PhotoComment, PublicAlbumMeta, PublicMediaItem } from '../../shared/types';
 
 interface PortalAlbumSummary {
-  slug: string;
+  id: string;
   title: string;
   isActive: boolean;
   totalFiles: number;
@@ -181,6 +182,7 @@ export default function App() {
   const [loadingPortal, setLoadingPortal] = useState(!isDirectAgentHost());
   const [portalError, setPortalError] = useState<string | null>(null);
   const [manualSlug, setManualSlug] = useState('');
+  const [coverPreview, setCoverPreview] = useState<{ title: string; url: string; totalFiles: number } | null>(null);
 
   const [unlockToken, setUnlockToken] = useState<string | null>(() =>
     slug ? sessionStorage.getItem(`embebi_unlock_${slug}`) : null
@@ -327,7 +329,7 @@ export default function App() {
           if (slug) await loadMeta(fallbackTunnel);
           return;
         }
-        setPortalError(res.errorText || 'Không thể kết nối máy chủ điều phối EMBEBI.');
+        setPortalError(res.errorText || 'Không thể kết nối máy chủ EMBEBI PHOTO.');
         setLoadingMeta(false);
         return;
       }
@@ -358,7 +360,7 @@ export default function App() {
         setPortalStatus({ online: true, tunnelUrl: fallbackTunnel, albums: [] });
         if (slug) await loadMeta(fallbackTunnel);
       } else {
-        setPortalError('Không thể kết nối máy chủ điều phối EMBEBI.');
+        setPortalError('Không thể kết nối máy chủ EMBEBI PHOTO.');
         setLoadingMeta(false);
       }
     } finally {
@@ -563,6 +565,10 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (coverPreview && e.key === 'Escape') {
+        setCoverPreview(null);
+        return;
+      }
       if (lightboxIdx === null) return;
       if ((e.target as HTMLElement)?.tagName === 'INPUT' || (e.target as HTMLElement)?.tagName === 'TEXTAREA') {
         return;
@@ -577,104 +583,142 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [lightboxIdx, photos.length]);
+  }, [lightboxIdx, photos.length, coverPreview]);
 
-  // Landing page on Vercel when visiting "/" without an album slug
+  // Trang chủ EMBEBI PHOTO (khi khách xóa đuôi /s/... — chỉ hiển thị dạng Ô ảnh bìa, không mở vào album)
   if (!slug) {
+    const tunnelOrigin = portalStatus?.tunnelUrl || (isDirectAgentHost() ? '' : '');
     return (
-      <div className="container" style={{ maxWidth: 820, paddingTop: 48 }}>
-        <div style={{ textAlign: 'center', marginBottom: 32 }}>
-          <div
-            style={{
-              width: 56,
-              height: 56,
-              borderRadius: 16,
-              background: 'linear-gradient(135deg, #ea580c, #f97316)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              marginBottom: 14,
-            }}
-          >
-            <Camera size={28} color="#fff" />
+      <div className="container">
+        <div className="portal-hero">
+          <div className="portal-logo">
+            <Camera size={30} color="#fff" />
           </div>
-          <h1 style={{ margin: 0, fontSize: 28 }}>EMBEBI Photo Portal</h1>
-          <p style={{ color: 'var(--muted)', marginTop: 8 }}>
-            Cổng xem và tải ảnh trực tiếp từ máy tính Studio.
+          <h1>EMBEBI PHOTO</h1>
+          <p>
+            Không gian trưng bày ảnh bìa Studio. Vui lòng mở đúng đường link riêng do Studio gửi để xem và tải toàn bộ
+            album của bạn.
           </p>
 
-          <div style={{ marginTop: 14, display: 'inline-flex', gap: 10, alignItems: 'center' }}>
-            <span className="pill">
+          <div style={{ marginTop: 16, display: 'inline-flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
+            <span className={`pill ${portalStatus?.online ? 'online' : ''}`}>
               {loadingPortal
                 ? 'Đang kiểm tra kết nối Studio...'
                 : portalStatus?.online
-                ? '🟢 Studio đang trực tuyến'
-                : '🟠 Studio đang ngoại tuyến'}
+                ? '● Studio đang trực tuyến'
+                : '○ Studio đang ngoại tuyến'}
             </span>
             <button className="btn" onClick={() => resolvePortalAndInit()}>
               <RefreshCw size={14} /> Làm mới
             </button>
           </div>
+
+          <form
+            className="portal-search"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const cleaned = manualSlug.trim().replace(/^.*\/s\//, '').replace(/\/+$/, '');
+              if (cleaned) window.location.href = `/s/${encodeURIComponent(cleaned)}`;
+            }}
+          >
+            <input
+              type="text"
+              value={manualSlug}
+              onChange={(e) => setManualSlug(e.target.value)}
+              placeholder="Bạn có mã album riêng? Nhập mã để mở..."
+            />
+            <button className="btn btn-primary" type="submit">
+              Mở album
+            </button>
+          </form>
         </div>
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const cleaned = manualSlug.trim().replace(/^.*\/s\//, '').replace(/\/+$/, '');
-            if (cleaned) window.location.href = `/s/${encodeURIComponent(cleaned)}`;
-          }}
-          style={{ display: 'flex', gap: 8, marginBottom: 26 }}
-        >
-          <input
-            type="text"
-            value={manualSlug}
-            onChange={(e) => setManualSlug(e.target.value)}
-            placeholder="Nhập mã album (ví dụ: embebi) để mở nhanh..."
-            style={{
-              flex: 1,
-              padding: '11px 14px',
-              borderRadius: 10,
-              border: '1px solid var(--border)',
-              background: 'var(--panel)',
-              color: 'var(--text)',
-            }}
-          />
-          <button className="btn btn-primary" type="submit">
-            Mở album
-          </button>
-        </form>
-
         {portalStatus?.albums && portalStatus.albums.length > 0 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <h3 style={{ margin: '0 0 4px', fontSize: 15, color: 'var(--muted)' }}>
-              Album đã đồng bộ ({portalStatus.albums.length})
-            </h3>
-            {portalStatus.albums.map((a) => (
-              <a
-                key={a.slug}
-                href={`/s/${encodeURIComponent(a.slug)}`}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '14px 16px',
-                  borderRadius: 12,
-                  background: 'var(--panel)',
-                  border: '1px solid var(--border)',
-                  color: 'var(--text)',
-                  textDecoration: 'none',
-                }}
-              >
-                <div>
-                  <strong style={{ fontSize: 15 }}>{a.title}</strong>
-                  <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 4 }}>
-                    /s/{a.slug} • {a.totalFiles} tệp • {formatBytes(a.totalBytes)}
-                    {a.passwordProtected ? ' • Có mật khẩu' : ''}
+          <div>
+            <div style={{ textAlign: 'center', marginBottom: 18 }}>
+              <span className="pill">
+                <ImageIcon size={13} /> Bộ sưu tập ảnh bìa ({portalStatus.albums.length}) — Chỉ xem ảnh bìa
+              </span>
+            </div>
+
+            <div className="showcase-wrap">
+              {portalStatus.albums.map((album) => {
+                const coverUrl =
+                  portalStatus.online && tunnelOrigin !== null
+                    ? `${tunnelOrigin}/api/public/cover/${encodeURIComponent(album.id)}`
+                    : '';
+
+                return (
+                  <div
+                    key={album.id}
+                    className="cover-box"
+                    onClick={() => {
+                      if (coverUrl) {
+                        setCoverPreview({
+                          title: album.title,
+                          url: coverUrl,
+                          totalFiles: album.totalFiles,
+                        });
+                      }
+                    }}
+                  >
+                    <div className="cover-media">
+                      {coverUrl ? (
+                        <img
+                          src={coverUrl}
+                          alt={album.title}
+                          loading="lazy"
+                          draggable={false}
+                          onContextMenu={(e) => e.preventDefault()}
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).style.display = 'none';
+                          }}
+                        />
+                      ) : (
+                        <div className="cover-fallback">
+                          <ImageIcon size={28} />
+                          <span>Studio đang ngoại tuyến</span>
+                        </div>
+                      )}
+                      <span className="cover-tag">
+                        {album.passwordProtected ? '🔒 Riêng tư • Ảnh bìa' : 'Ảnh bìa'}
+                      </span>
+                    </div>
+
+                    <div className="cover-body">
+                      <div style={{ minWidth: 0 }}>
+                        <h3 title={album.title}>{album.title}</h3>
+                        <small>
+                          {album.totalFiles} ảnh • {album.isActive ? 'Đang chia sẻ riêng' : 'Tạm dừng'}
+                        </small>
+                      </div>
+                      <span className="pill">
+                        <Eye size={12} /> Bìa
+                      </span>
+                    </div>
                   </div>
-                </div>
-                <span className="pill">{a.isActive ? 'Mở album →' : 'Tạm dừng'}</span>
-              </a>
-            ))}
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {coverPreview && (
+          <div className="lightbox" onClick={() => setCoverPreview(null)} onContextMenu={(e) => e.preventDefault()}>
+            <div className="lightbox-head" onClick={(e) => e.stopPropagation()}>
+              <div>
+                <strong style={{ fontSize: 15, display: 'block' }}>{coverPreview.title}</strong>
+                <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+                  Chế độ xem ảnh bìa ({coverPreview.totalFiles} ảnh trong album riêng) — Cần link riêng từ Studio để xem chi tiết
+                </span>
+              </div>
+              <button className="btn" onClick={() => setCoverPreview(null)}>
+                <X size={16} />
+              </button>
+            </div>
+            <div className="lightbox-stage" onClick={(e) => e.stopPropagation()}>
+              <img src={coverPreview.url} alt={coverPreview.title} draggable={false} />
+            </div>
           </div>
         )}
       </div>
@@ -685,7 +729,7 @@ export default function App() {
     return (
       <div className="center-card">
         <h2>Đang tải album...</h2>
-        <p style={{ color: 'var(--muted)' }}>Đang kết nối tới máy chia sẻ EMBEBI.</p>
+        <p style={{ color: 'var(--muted)' }}>Đang kết nối tới máy chia sẻ EMBEBI PHOTO.</p>
       </div>
     );
   }
@@ -697,7 +741,7 @@ export default function App() {
         <h2>Studio đang ngoại tuyến</h2>
         <p style={{ color: 'var(--muted)' }}>
           {portalError ||
-            'Máy tính chia sẻ EMBEBI hiện đang tắt hoặc chưa bật Tunnel. Vui lòng thử lại sau ít phút.'}
+            'Máy tính chia sẻ EMBEBI PHOTO hiện đang tắt hoặc chưa bật Tunnel. Vui lòng thử lại sau ít phút.'}
         </p>
         <button className="btn btn-primary" style={{ marginTop: 12 }} onClick={() => resolvePortalAndInit()}>
           <RefreshCw size={14} /> Thử kết nối lại
@@ -742,7 +786,7 @@ export default function App() {
   if (meta.requiresPassword && !meta.unlocked) {
     return (
       <form className="center-card" onSubmit={handleUnlock}>
-        <Lock size={38} color="#6366f1" />
+        <Lock size={38} color="#ea580c" />
         <h2>{meta.title}</h2>
         <p style={{ color: 'var(--muted)', fontSize: 13 }}>
           Album này được bảo vệ bằng mật khẩu. Vui lòng nhập mật khẩu để xem ảnh.
@@ -770,18 +814,24 @@ export default function App() {
     <>
       <header className="topbar">
         <div className="topbar-inner">
-          <div className="title-block">
-            <h1>{meta.title}</h1>
-            <div className="meta-row">
-              <span>{meta.totalFiles} tệp • {formatBytes(meta.totalBytes)}</span>
-              <span className={`pill ${viewOnly ? 'viewonly' : ''}`}>
-                {viewOnly ? <Eye size={12} /> : <Download size={12} />}
-                {modeText(meta.policy.downloadMode)}
-              </span>
-              {meta.policy.qualityMode === 'web' && !viewOnly && (
-                <span className="pill">Bản nén nhẹ (Web)</span>
-              )}
-              {meta.policy.watermarkActive && <span className="pill">Có Watermark</span>}
+          <div className="brand-inline">
+            <div className="brand-badge">
+              <Camera size={20} color="#fff" />
+            </div>
+            <div className="title-block">
+              <h1>{meta.title}</h1>
+              <div className="meta-row">
+                <span style={{ fontWeight: 700, color: '#fb923c' }}>EMBEBI PHOTO</span>
+                <span>• {meta.totalFiles} tệp • {formatBytes(meta.totalBytes)}</span>
+                <span className={`pill ${viewOnly ? 'viewonly' : ''}`}>
+                  {viewOnly ? <Eye size={12} /> : <Download size={12} />}
+                  {modeText(meta.policy.downloadMode)}
+                </span>
+                {meta.policy.qualityMode === 'web' && !viewOnly && (
+                  <span className="pill">Bản nén nhẹ (Web)</span>
+                )}
+                {meta.policy.watermarkActive && <span className="pill">Có Watermark</span>}
+              </div>
             </div>
           </div>
 
@@ -850,57 +900,62 @@ export default function App() {
             <p style={{ color: 'var(--muted)' }}>Không có ảnh khớp bộ lọc hiện tại.</p>
           </div>
         ) : (
-          <div className="grid">
+          <div className="tiles-wrap">
             {photos.map((item, idx) => {
               const isSelected = selectedIds.has(item.id);
               return (
                 <div
                   key={item.id}
-                  className={`photo-card ${isSelected ? 'selected' : ''}`}
+                  className={`photo-tile ${isSelected ? 'selected' : ''}`}
                   onClick={() => setLightboxIdx(idx)}
                   onContextMenu={viewOnly ? (e) => e.preventDefault() : undefined}
                 >
-                  <img src={item.thumbUrl} alt={item.name} loading="lazy" draggable={false} />
+                  <div className="photo-tile-media">
+                    <img src={item.thumbUrl} alt={item.name} loading="lazy" draggable={false} />
 
-                  <div className="card-overlay-top">
-                    {canMultiSelect ? (
-                      <button
-                        type="button"
-                        className={`checkbox-btn ${isSelected ? 'checked' : ''}`}
-                        onClick={(e) => toggleSelect(idx, item, e)}
-                        title="Tích chọn ảnh này (Shift+Click để chọn dải)"
-                      >
-                        {isSelected && <Check size={16} strokeWidth={3} />}
-                      </button>
-                    ) : (
-                      <span />
-                    )}
+                    <div className="card-overlay-top">
+                      {canMultiSelect ? (
+                        <button
+                          type="button"
+                          className={`checkbox-btn ${isSelected ? 'checked' : ''}`}
+                          onClick={(e) => toggleSelect(idx, item, e)}
+                          title="Tích chọn ảnh này (Shift+Click để chọn dải)"
+                        >
+                          {isSelected && <Check size={16} strokeWidth={3} />}
+                        </button>
+                      ) : (
+                        <span />
+                      )}
 
-                    <div style={{ display: 'flex', gap: 4 }}>
-                      {item.recommended && (
-                        <span className="pill" style={{ background: 'rgba(245, 158, 11, 0.9)', color: '#fff', border: 'none' }}>
-                          <Star size={11} fill="currentColor" />
-                        </span>
-                      )}
-                      {item.commentsCount > 0 && (
-                        <span className="pill" style={{ background: 'rgba(14, 165, 233, 0.9)', color: '#fff', border: 'none' }}>
-                          💬 {item.commentsCount}
-                        </span>
-                      )}
-                      {item.kind !== 'image' && (
-                        <span className="pill" style={{ background: 'rgba(9,9,11,0.72)' }}>
-                          {item.kind.toUpperCase()}
-                        </span>
-                      )}
+                      <div style={{ display: 'flex', gap: 4 }}>
+                        {item.recommended && (
+                          <span className="pill" style={{ background: 'rgba(245, 158, 11, 0.92)', color: '#fff', border: 'none' }}>
+                            <Star size={11} fill="currentColor" />
+                          </span>
+                        )}
+                        {item.commentsCount > 0 && (
+                          <span className="pill" style={{ background: 'rgba(14, 165, 233, 0.92)', color: '#fff', border: 'none' }}>
+                            💬 {item.commentsCount}
+                          </span>
+                        )}
+                        {item.kind !== 'image' && (
+                          <span className="pill" style={{ background: 'rgba(9,9,11,0.78)' }}>
+                            {item.kind.toUpperCase()}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
 
-                  <div className="card-overlay-bottom">
-                    <span className="photo-name" title={item.name}>
-                      {item.name}
-                    </span>
+                  <div className="photo-tile-foot">
+                    <div className="photo-meta-text">
+                      <span className="photo-name" title={item.name}>
+                        {item.name}
+                      </span>
+                      <span className="photo-size">{formatBytes(item.sizeBytes)}</span>
+                    </div>
 
-                    <div style={{ display: 'flex', gap: 5 }}>
+                    <div style={{ display: 'flex', gap: 6 }}>
                       {meta.policy.allowReactions && (
                         <button
                           type="button"
@@ -932,7 +987,7 @@ export default function App() {
         )}
 
         {nextOffset !== null && (
-          <div style={{ textAlign: 'center', marginTop: 22 }}>
+          <div style={{ textAlign: 'center', marginTop: 24 }}>
             <button
               className="btn"
               disabled={loadingPhotos}

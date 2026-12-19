@@ -98,6 +98,7 @@ async function syncToVercelPortal(force = false): Promise<VercelSyncStatus> {
 
   const tunnel = tunnelManager.getStatus();
   const shares = store.listShares().map((s) => ({
+    id: s.id,
     slug: s.slug,
     title: s.title,
     isActive: s.isActive,

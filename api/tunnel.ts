@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'http';
 
 export interface RegistryAlbumSummary {
+  id?: string;
   slug: string;
   title: string;
   isActive: boolean;
@@ -152,12 +153,22 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       ? record.albums.find((a) => a.slug.toLowerCase() === slug.toLowerCase()) || null
       : null;
 
+    const publicAlbums = record.albums.map((a) => ({
+      id: a.id || a.slug,
+      title: a.title,
+      isActive: a.isActive,
+      totalFiles: a.totalFiles,
+      totalBytes: a.totalBytes,
+      passwordProtected: a.passwordProtected,
+      downloadMode: a.downloadMode,
+    }));
+
     sendJson(res, 200, {
       online,
       tunnelUrl: online ? record.tunnelUrl : null,
       updatedAt: record.updatedAt,
-      albums: record.albums,
-      album,
+      albums: slug ? [] : publicAlbums,
+      album: album ? { title: album.title, isActive: album.isActive } : null,
       storage: kvConfigured ? 'redis' : 'memory',
     });
     return;

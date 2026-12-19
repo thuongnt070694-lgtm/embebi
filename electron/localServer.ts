@@ -147,6 +147,33 @@ export class LocalShareServer {
       res.json({ ok: true, service: 'embebi' });
     });
 
+    // Public cover thumbnail for homepage showcase (cover-only, never exposes album photos or slug)
+    this.app.get('/api/public/cover/:idOrSlug', async (req, res) => {
+      const key = req.params.idOrSlug;
+      const share = this.store.getShareById(key) || this.store.getShareBySlug(key);
+      if (!share || !share.isActive || isExpired(share)) {
+        res.status(404).end();
+        return;
+      }
+      const scan = await scanSharedAlbum(share);
+      const visible = scan.items.filter((i) => !this.store.isHidden(share.id, i.id));
+      const chosen =
+        (share.coverMediaId && !this.store.isHidden(share.id, share.coverMediaId) && scan.byId.get(share.coverMediaId)) ||
+        (visible[0] ? scan.byId.get(visible[0].id) : undefined);
+      if (!chosen) {
+        res.status(404).end();
+        return;
+      }
+      try {
+        const buf = await this.thumbnailer.getImageVariant(share.id, chosen, 'thumb');
+        res.setHeader('Content-Type', 'image/jpeg');
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        res.send(buf);
+      } catch {
+        res.status(500).end();
+      }
+    });
+
     // Public album metadata
     this.app.get('/api/s/:slug/meta', async (req, res) => {
       const share = this.store.getShareBySlug(req.params.slug);
