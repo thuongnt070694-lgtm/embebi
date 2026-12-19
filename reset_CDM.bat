@@ -1,10 +1,10 @@
 @echo off
-title EMBEBI - reset_CDM (Che do hien CMD)
+title EMBEBI - reset_CDM
 cd /d "%~dp0"
 
 echo ==================================================
 echo   EMBEBI - reset_CDM
-echo   Reset ung dung + Build code moi + Hien CMD log
+echo   Reset ung dung + Build code moi + Chay an CMD
 echo ==================================================
 echo.
 
@@ -33,7 +33,6 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo [4/4] Dang khoi dong EMBEBI kem man hinh CMD...
-echo (Khong tat cua so nay neu ban muon theo doi log CMD; dong bang Ctrl+C hoac nut X)
-echo.
-call npx.cmd electron .
+echo [4/4] Dang khoi dong EMBEBI chay an (cua so CMD se tu dong)...
+start "" wscript.exe "%~dp0Start-EMBEBI.vbs"
+exit
