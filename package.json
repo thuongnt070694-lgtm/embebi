@@ -1,0 +1,59 @@
+{
+  "name": "embebi",
+  "version": "0.1.0",
+  "description": "EMBEBI - Local photo sharing & smart download agent with Cloudflare Tunnel",
+  "main": "dist-electron/electron/main.js",
+  "scripts": {
+    "dev:host": "vite --config vite.host.config.ts",
+    "dev:gallery": "vite --config vite.gallery.config.ts",
+    "build:electron": "tsc -p tsconfig.electron.json",
+    "build:host": "vite build --config vite.host.config.ts",
+    "build:gallery": "vite build --config vite.gallery.config.ts",
+    "build": "npm run build:electron && npm run build:host && npm run build:gallery",
+    "start": "npm run build && electron .",
+    "package:win": "npm run build && electron-builder --win"
+  },
+  "build": {
+    "appId": "com.embebi.agent",
+    "productName": "EMBEBI",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist-electron/**/*",
+      "dist-host/**/*",
+      "dist-gallery/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    }
+  },
+  "dependencies": {
+    "archiver": "^7.0.1",
+    "exifr": "^7.1.3",
+    "express": "^4.21.2",
+    "lucide-react": "^0.475.0",
+    "mime-types": "^2.1.35",
+    "qrcode": "^1.5.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "sharp": "^0.33.5"
+  },
+  "devDependencies": {
+    "@types/archiver": "^6.0.0",
+    "@types/express": "^4.17.21",
+    "@types/mime-types": "^2.1.4",
+    "@types/node": "^22.0.0",
+    "@types/qrcode": "^1.5.5",
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "^34.2.0",
+    "electron-builder": "^25.1.8",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0"
+  }
+}
