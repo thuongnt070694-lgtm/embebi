@@ -29,6 +29,7 @@ interface Props {
   onEditPolicy: () => void;
   onCopyLink: () => void;
   onOpenQr: () => void;
+  onOpenCoverPicker: (photos: AdminMediaItem[]) => void;
   onOpenFilterModal: (photos: AdminMediaItem[]) => void;
   onToast: (msg: string) => void;
 }
@@ -56,6 +57,7 @@ export function AlbumManageView({
   onEditPolicy,
   onCopyLink,
   onOpenQr,
+  onOpenCoverPicker,
   onOpenFilterModal,
   onToast,
 }: Props) {
@@ -150,7 +152,7 @@ export function AlbumManageView({
   };
 
   const coverUrl = adminBaseUrl
-    ? `${adminBaseUrl}/admin/cover/${encodeURIComponent(share.id)}?v=${encodeURIComponent(share.coverMediaId || '')}`
+    ? `${adminBaseUrl}/admin/cover/${encodeURIComponent(share.id)}?v=${encodeURIComponent(share.updatedAt)}`
     : '';
 
   const activePhoto = lightboxIdx !== null ? filtered[lightboxIdx] : null;
@@ -188,6 +190,9 @@ export function AlbumManageView({
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            <button className="btn" onClick={() => onOpenCoverPicker(photos)}>
+              <ImageIcon size={14} /> Thay đổi ảnh bìa
+            </button>
             <button className="btn" onClick={onEditPolicy}>
               <SlidersHorizontal size={14} /> Tùy chỉnh album
             </button>
@@ -309,7 +314,7 @@ export function AlbumManageView({
                   </button>
                   <button
                     type="button"
-                    className="mini-icon-btn"
+                    className={`mini-icon-btn ${share.coverMediaId === item.id && !share.coverCustomPath ? 'star-on' : ''}`}
                     title="Đặt làm ảnh bìa album"
                     onClick={(e) => handleSetCover(item, e)}
                   >

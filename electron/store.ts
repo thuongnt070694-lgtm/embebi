@@ -40,6 +40,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   vercelPortalUrl: 'https://embebi-two.vercel.app',
   vercelSyncSecret: '',
   autoSyncVercel: true,
+  studioName: 'EMBEBI PHOTO',
+  studioLogoDataUrl: null,
 };
 
 export function hashPassword(password: string): string {
@@ -218,6 +220,7 @@ export class AppStore {
       title: input.title.trim() || path.basename(input.folderPath) || 'Album chia sẻ',
       folderPath: path.resolve(input.folderPath),
       coverMediaId: input.coverMediaId !== undefined ? input.coverMediaId : existing?.coverMediaId ?? null,
+      coverCustomPath: existing?.coverCustomPath ?? null,
       isActive: input.isActive,
       createdAt: existing?.createdAt || now,
       updatedAt: now,
@@ -267,6 +270,16 @@ export class AppStore {
     const share = this.getMutableShare(id);
     if (!share) return;
     share.coverMediaId = mediaId;
+    share.coverCustomPath = null;
+    share.updatedAt = new Date().toISOString();
+    this.saveData();
+  }
+
+  setCustomCoverPath(id: string, coverPath: string | null): void {
+    const share = this.getMutableShare(id);
+    if (!share) return;
+    share.coverCustomPath = coverPath;
+    share.coverMediaId = null;
     share.updatedAt = new Date().toISOString();
     this.saveData();
   }

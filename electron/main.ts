@@ -3,6 +3,7 @@ import path from 'path';
 import { spawn } from 'child_process';
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, powerSaveBlocker, shell, Tray } from 'electron';
 import QRCode from 'qrcode';
+import sharp from 'sharp';
 import { AppStore } from './store';
 import { invalidateScanCache, scanSharedAlbum } from './mediaScanner';
 import { ThumbnailService } from './thumbnailer';
@@ -106,6 +107,7 @@ async function syncToVercelPortal(force = false): Promise<VercelSyncStatus> {
     totalBytes: s.stats?.totalBytes ?? 0,
     passwordProtected: s.policy.passwordProtected,
     downloadMode: s.policy.downloadMode,
+    coverVersion: s.updatedAt,
   }));
 
   try {
@@ -119,6 +121,8 @@ async function syncToVercelPortal(force = false): Promise<VercelSyncStatus> {
       body: JSON.stringify({
         tunnelUrl: tunnel.publicUrl || '',
         online: tunnel.state === 'connected' && Boolean(tunnel.publicUrl),
+        studioName: settings.studioName || 'EMBEBI PHOTO',
+        studioLogoDataUrl: settings.studioLogoDataUrl || null,
         albums: shares,
       }),
     });
@@ -327,6 +331,7 @@ function registerIpc(): void {
       await shareServer.stop();
       await shareServer.start(next.port);
     }
+    syncToVercelPortal().catch(() => {});
     return next;
   });
 
@@ -426,6 +431,54 @@ function registerIpc(): void {
   ipcMain.handle('admin:setCover', (_evt, shareId: string, mediaId: string) => {
     store.setCoverMediaId(shareId, mediaId);
     broadcastShares();
+  });
+
+  ipcMain.handle('admin:pickCustomCover', async (_evt, shareId: string) => {
+    if (!mainWindow) return false;
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Chọn ảnh bìa từ máy tính',
+      filters: [{ name: 'Hình ảnh', extensions: ['jpg', 'jpeg', 'png', 'webp'] }],
+      properties: ['openFile'],
+    });
+    if (res.canceled || res.filePaths.length === 0) return false;
+    const srcPath = res.filePaths[0];
+    const coversDir = path.join(app.getPath('userData'), 'covers');
+    fs.mkdirSync(coversDir, { recursive: true });
+    const destPath = path.join(coversDir, `${shareId}.jpg`);
+    await sharp(srcPath, { failOn: 'none' })
+      .rotate()
+      .resize({ width: 960, height: 960, fit: 'inside', withoutEnlargement: true })
+      .jpeg({ quality: 86, mozjpeg: true })
+      .toFile(destPath);
+    store.setCustomCoverPath(shareId, destPath);
+    broadcastShares();
+    return true;
+  });
+
+  ipcMain.handle('admin:pickAndSetLogo', async () => {
+    if (!mainWindow) return null;
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Chọn logo trang chính (PNG, JPG, WebP, SVG)',
+      filters: [{ name: 'Logo ảnh', extensions: ['png', 'jpg', 'jpeg', 'webp', 'svg'] }],
+      properties: ['openFile'],
+    });
+    if (res.canceled || res.filePaths.length === 0) return null;
+    const srcPath = res.filePaths[0];
+    const buf = await sharp(srcPath, { failOn: 'none' })
+      .rotate()
+      .resize({ width: 256, height: 256, fit: 'inside', withoutEnlargement: true })
+      .png({ compressionLevel: 9 })
+      .toBuffer();
+    const dataUrl = `data:image/png;base64,${buf.toString('base64')}`;
+    const next = store.updateSettings({ studioLogoDataUrl: dataUrl });
+    syncToVercelPortal().catch(() => {});
+    return next;
+  });
+
+  ipcMain.handle('admin:clearLogo', () => {
+    const next = store.updateSettings({ studioLogoDataUrl: null });
+    syncToVercelPortal().catch(() => {});
+    return next;
   });
 
   ipcMain.handle('admin:copyFiltered', async (_evt, input: AdminFilterCopyInput) => {

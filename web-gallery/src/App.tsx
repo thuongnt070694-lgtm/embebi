@@ -28,12 +28,15 @@ interface PortalAlbumSummary {
   totalBytes: number;
   passwordProtected: boolean;
   downloadMode: string;
+  coverVersion?: string;
 }
 
 interface PortalStatus {
   online: boolean;
   tunnelUrl: string | null;
   updatedAt?: string;
+  studioName?: string;
+  studioLogoDataUrl?: string | null;
   albums: PortalAlbumSummary[];
   storage?: string;
 }
@@ -179,6 +182,10 @@ export default function App() {
   const apiBaseRef = useRef<string>('');
 
   const [portalStatus, setPortalStatus] = useState<PortalStatus | null>(null);
+  const [branding, setBranding] = useState<{ studioName: string; studioLogoDataUrl: string | null }>({
+    studioName: 'EMBEBI PHOTO',
+    studioLogoDataUrl: null,
+  });
   const [loadingPortal, setLoadingPortal] = useState(!isDirectAgentHost());
   const [portalError, setPortalError] = useState<string | null>(null);
   const [manualSlug, setManualSlug] = useState('');
@@ -310,6 +317,16 @@ export default function App() {
       apiBaseRef.current = '';
       setApiBase('');
       setLoadingPortal(false);
+      fetchJsonSafe<{ studioName?: string; studioLogoDataUrl?: string | null }>('/api/public/branding')
+        .then((r) => {
+          if (r.ok && r.data) {
+            setBranding({
+              studioName: r.data.studioName || 'EMBEBI PHOTO',
+              studioLogoDataUrl: r.data.studioLogoDataUrl || null,
+            });
+          }
+        })
+        .catch(() => {});
       if (slug) await loadMeta('');
       else setLoadingMeta(false);
       return;
@@ -344,6 +361,12 @@ export default function App() {
       }
 
       setPortalStatus(data);
+      if (data.studioName || data.studioLogoDataUrl) {
+        setBranding({
+          studioName: data.studioName || 'EMBEBI PHOTO',
+          studioLogoDataUrl: data.studioLogoDataUrl || null,
+        });
+      }
       if (data.online && data.tunnelUrl) {
         apiBaseRef.current = data.tunnelUrl;
         setApiBase(data.tunnelUrl);
@@ -591,10 +614,26 @@ export default function App() {
     return (
       <div className="container">
         <div className="portal-hero">
-          <div className="portal-logo">
-            <Camera size={30} color="#fff" />
-          </div>
-          <h1>EMBEBI PHOTO</h1>
+          {branding.studioLogoDataUrl ? (
+            <img
+              src={branding.studioLogoDataUrl}
+              alt={branding.studioName}
+              style={{
+                width: 72,
+                height: 72,
+                borderRadius: 18,
+                objectFit: 'cover',
+                border: '1px solid var(--border)',
+                marginBottom: 14,
+                boxShadow: '0 12px 30px rgba(0,0,0,0.45)',
+              }}
+            />
+          ) : (
+            <div className="portal-logo">
+              <Camera size={30} color="#fff" />
+            </div>
+          )}
+          <h1>{branding.studioName}</h1>
           <p>
             Không gian trưng bày ảnh bìa Studio. Vui lòng mở đúng đường link riêng do Studio gửi để xem và tải toàn bộ
             album của bạn.
@@ -645,7 +684,7 @@ export default function App() {
               {portalStatus.albums.map((album) => {
                 const coverUrl =
                   portalStatus.online && tunnelOrigin !== null
-                    ? `${tunnelOrigin}/api/public/cover/${encodeURIComponent(album.id)}`
+                    ? `${tunnelOrigin}/api/public/cover/${encodeURIComponent(album.id)}?v=${encodeURIComponent(album.coverVersion || '')}`
                     : '';
 
                 return (
@@ -815,13 +854,28 @@ export default function App() {
       <header className="topbar">
         <div className="topbar-inner">
           <div className="brand-inline">
-            <div className="brand-badge">
-              <Camera size={20} color="#fff" />
-            </div>
+            {branding.studioLogoDataUrl ? (
+              <img
+                src={branding.studioLogoDataUrl}
+                alt={branding.studioName}
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 11,
+                  objectFit: 'cover',
+                  border: '1px solid var(--border)',
+                  flexShrink: 0,
+                }}
+              />
+            ) : (
+              <div className="brand-badge">
+                <Camera size={20} color="#fff" />
+              </div>
+            )}
             <div className="title-block">
               <h1>{meta.title}</h1>
               <div className="meta-row">
-                <span style={{ fontWeight: 700, color: '#fb923c' }}>EMBEBI PHOTO</span>
+                <span style={{ fontWeight: 700, color: '#fb923c' }}>{branding.studioName}</span>
                 <span>• {meta.totalFiles} tệp • {formatBytes(meta.totalBytes)}</span>
                 <span className={`pill ${viewOnly ? 'viewonly' : ''}`}>
                   {viewOnly ? <Eye size={12} /> : <Download size={12} />}

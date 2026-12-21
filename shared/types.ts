@@ -32,6 +32,7 @@ export interface SharedAlbum {
   title: string;
   folderPath: string;
   coverMediaId?: string | null;
+  coverCustomPath?: string | null;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
@@ -134,6 +135,8 @@ export interface AppSettings {
   vercelPortalUrl: string;      // vd: https://embebi-two.vercel.app
   vercelSyncSecret: string;     // Khớp với EMBEBI_AGENT_SECRET trên Vercel (nếu đặt)
   autoSyncVercel: boolean;
+  studioName: string;
+  studioLogoDataUrl: string | null;
 }
 
 export interface VercelSyncStatus {

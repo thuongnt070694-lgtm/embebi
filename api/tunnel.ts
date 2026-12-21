@@ -9,12 +9,15 @@ export interface RegistryAlbumSummary {
   totalBytes: number;
   passwordProtected: boolean;
   downloadMode: string;
+  coverVersion?: string;
 }
 
 export interface TunnelRegistryRecord {
   tunnelUrl: string;
   online: boolean;
   updatedAt: string;
+  studioName?: string;
+  studioLogoDataUrl?: string | null;
   albums: RegistryAlbumSummary[];
 }
 
@@ -114,11 +117,20 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       const tunnelUrl = String(body.tunnelUrl || '').trim().replace(/\/+$/, '');
       const online = Boolean(body.online && tunnelUrl);
       const albums: RegistryAlbumSummary[] = Array.isArray(body.albums) ? body.albums : [];
+      const studioName = typeof body.studioName === 'string' && body.studioName.trim()
+        ? body.studioName.trim().slice(0, 60)
+        : 'EMBEBI PHOTO';
+      const studioLogoDataUrl =
+        typeof body.studioLogoDataUrl === 'string' && body.studioLogoDataUrl.startsWith('data:image/')
+          ? body.studioLogoDataUrl.slice(0, 200_000)
+          : null;
 
       const record: TunnelRegistryRecord = {
         tunnelUrl,
         online,
         updatedAt: new Date().toISOString(),
+        studioName,
+        studioLogoDataUrl,
         albums,
       };
       await kvSet(REGISTRY_KEY, record);
@@ -161,12 +173,15 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       totalBytes: a.totalBytes,
       passwordProtected: a.passwordProtected,
       downloadMode: a.downloadMode,
+      coverVersion: a.coverVersion || '',
     }));
 
     sendJson(res, 200, {
       online,
       tunnelUrl: online ? record.tunnelUrl : null,
       updatedAt: record.updatedAt,
+      studioName: record.studioName || 'EMBEBI PHOTO',
+      studioLogoDataUrl: record.studioLogoDataUrl || null,
       albums: slug ? [] : publicAlbums,
       album: album ? { title: album.title, isActive: album.isActive } : null,
       storage: kvConfigured ? 'redis' : 'memory',

@@ -35,6 +35,7 @@ import type {
 } from '../shared/types';
 import type { PixShareHostAPI } from '../electron/preload';
 import { AlbumManageView } from './components/AlbumManageView';
+import { CoverPickerModal } from './components/CoverPickerModal';
 import { FilterModal } from './components/FilterModal';
 
 declare global {
@@ -184,6 +185,12 @@ export default function App() {
     share?: SharedAlbum | null;
     photos?: AdminMediaItem[];
   }>({ open: false });
+
+  const [coverModalState, setCoverModalState] = useState<{
+    open: boolean;
+    share: SharedAlbum | null;
+    photos?: AdminMediaItem[];
+  }>({ open: false, share: null });
 
   const [qrModal, setQrModal] = useState<{ title: string; url: string; dataUrl: string } | null>(null);
 
@@ -388,13 +395,41 @@ export default function App() {
     <div className="app-shell">
       {/* Sidebar trái giống Shotpik Agent */}
       <aside className="sidebar">
-        <div className="brand">
-          <div className="brand-logo">
-            <Camera size={18} />
-          </div>
-          <div>
-            <h1>EMBEBI</h1>
-            <span>Admin Studio Agent</span>
+        <div
+          className="brand"
+          style={{ cursor: 'pointer' }}
+          onClick={async () => {
+            const updated = await window.pixshare.pickAndSetLogo();
+            if (updated) {
+              setSettings(updated);
+              showToast('Đã cập nhật logo trang chính & đồng bộ lên web!');
+            }
+          }}
+          title="Bấm để đổi logo trang chính (Admin & Web EMBEBI PHOTO)"
+        >
+          {settings?.studioLogoDataUrl ? (
+            <img
+              src={settings.studioLogoDataUrl}
+              alt="Logo"
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: 10,
+                objectFit: 'cover',
+                border: '1px solid var(--border)',
+                flexShrink: 0,
+              }}
+            />
+          ) : (
+            <div className="brand-logo">
+              <Camera size={18} />
+            </div>
+          )}
+          <div style={{ minWidth: 0 }}>
+            <h1 style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {settings?.studioName || 'EMBEBI'}
+            </h1>
+            <span>Bấm để đổi Logo</span>
           </div>
         </div>
 
@@ -513,6 +548,9 @@ export default function App() {
             }}
             onCopyLink={() => copyLink(getShareUrl(managingShare))}
             onOpenQr={() => openQr(managingShare)}
+            onOpenCoverPicker={(photos) =>
+              setCoverModalState({ open: true, share: managingShare, photos })
+            }
             onOpenFilterModal={(photos) =>
               setFilterModalState({ open: true, share: managingShare, photos })
             }
@@ -680,7 +718,7 @@ export default function App() {
                 {displayedShares.map((share) => {
                   const shareUrl = getShareUrl(share);
                   const coverUrl = adminBaseUrl
-                    ? `${adminBaseUrl}/admin/cover/${encodeURIComponent(share.id)}?v=${encodeURIComponent(share.coverMediaId || '')}`
+                    ? `${adminBaseUrl}/admin/cover/${encodeURIComponent(share.id)}?v=${encodeURIComponent(share.updatedAt)}`
                     : '';
 
                   return (
@@ -775,6 +813,12 @@ export default function App() {
                           </button>
                           <button
                             className="btn btn-sm"
+                            onClick={() => setCoverModalState({ open: true, share })}
+                          >
+                            <ImageIcon size={12} /> Ảnh bìa
+                          </button>
+                          <button
+                            className="btn btn-sm"
                             onClick={() => setFilterModalState({ open: true, share })}
                           >
                             <Filter size={12} /> Lọc file
@@ -859,6 +903,72 @@ export default function App() {
             </header>
 
             <div className="folder-card">
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', paddingBottom: 10, borderBottom: '1px solid var(--border)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                  {settings.studioLogoDataUrl ? (
+                    <img
+                      src={settings.studioLogoDataUrl}
+                      alt="Studio Logo"
+                      style={{
+                        width: 56,
+                        height: 56,
+                        borderRadius: 14,
+                        objectFit: 'cover',
+                        border: '1px solid var(--border)',
+                      }}
+                    />
+                  ) : (
+                    <div className="brand-logo" style={{ width: 56, height: 56, borderRadius: 14 }}>
+                      <Camera size={24} />
+                    </div>
+                  )}
+                  <div>
+                    <strong style={{ fontSize: 14, display: 'block' }}>Logo trang chính (PM & Web EMBEBI PHOTO)</strong>
+                    <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+                      Hiển thị trên phần mềm và trang chủ {settings.vercelPortalUrl || 'Vercel'}
+                    </span>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={async () => {
+                      const updated = await window.pixshare.pickAndSetLogo();
+                      if (updated) {
+                        setSettings(updated);
+                        showToast('Đã cập nhật Logo trang chính!');
+                      }
+                    }}
+                  >
+                    <ImageIcon size={13} /> Chọn ảnh Logo
+                  </button>
+                  {settings.studioLogoDataUrl && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={async () => {
+                        const updated = await window.pixshare.clearStudioLogo();
+                        setSettings(updated);
+                        showToast('Đã khôi phục logo mặc định.');
+                      }}
+                    >
+                      Xóa logo
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="field">
+                <label>Tên hiển thị trang chính</label>
+                <input
+                  type="text"
+                  value={settings.studioName || 'EMBEBI PHOTO'}
+                  onChange={(e) => setSettings({ ...settings, studioName: e.target.value })}
+                  placeholder="EMBEBI PHOTO"
+                />
+              </div>
+
               <div className="field">
                 <label>Chế độ Tunnel</label>
                 <select
@@ -1228,6 +1338,16 @@ export default function App() {
           initialPhotos={filterModalState.photos}
           onClose={() => setFilterModalState({ open: false })}
           onToast={showToast}
+        />
+      )}
+
+      {/* Modal Chọn ảnh bìa album */}
+      {coverModalState.open && coverModalState.share && (
+        <CoverPickerModal
+          share={coverModalState.share}
+          initialPhotos={coverModalState.photos}
+          onClose={() => setCoverModalState({ open: false, share: null })}
+          onUpdated={showToast}
         />
       )}
 

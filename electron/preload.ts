@@ -41,6 +41,9 @@ export interface PixShareHostAPI {
   toggleAdminRecommended: (shareId: string, mediaId: string) => Promise<boolean>;
   toggleAdminHidden: (shareId: string, mediaId: string) => Promise<boolean>;
   setAdminCover: (shareId: string, mediaId: string) => Promise<void>;
+  pickCustomCover: (shareId: string) => Promise<boolean>;
+  pickAndSetLogo: () => Promise<AppSettings | null>;
+  clearStudioLogo: () => Promise<AppSettings>;
   copyFilteredFiles: (input: AdminFilterCopyInput) => Promise<AdminFilterCopyResult>;
   exportMatchedNames: (
     shareId: string | undefined,
@@ -84,6 +87,9 @@ const api: PixShareHostAPI = {
   toggleAdminRecommended: (shareId, mediaId) => ipcRenderer.invoke('admin:toggleRecommended', shareId, mediaId),
   toggleAdminHidden: (shareId, mediaId) => ipcRenderer.invoke('admin:toggleHidden', shareId, mediaId),
   setAdminCover: (shareId, mediaId) => ipcRenderer.invoke('admin:setCover', shareId, mediaId),
+  pickCustomCover: (shareId) => ipcRenderer.invoke('admin:pickCustomCover', shareId),
+  pickAndSetLogo: () => ipcRenderer.invoke('admin:pickAndSetLogo'),
+  clearStudioLogo: () => ipcRenderer.invoke('admin:clearLogo'),
   copyFilteredFiles: (input) => ipcRenderer.invoke('admin:copyFiltered', input),
   exportMatchedNames: (shareId, criteria, customNamesText) =>
     ipcRenderer.invoke('admin:exportNames', shareId, criteria, customNamesText),

@@ -147,12 +147,26 @@ export class LocalShareServer {
       res.json({ ok: true, service: 'embebi' });
     });
 
+    this.app.get('/api/public/branding', (_req, res) => {
+      const settings = this.store.getSettings();
+      res.json({
+        studioName: settings.studioName || 'EMBEBI PHOTO',
+        studioLogoDataUrl: settings.studioLogoDataUrl || null,
+      });
+    });
+
     // Public cover thumbnail for homepage showcase (cover-only, never exposes album photos or slug)
     this.app.get('/api/public/cover/:idOrSlug', async (req, res) => {
       const key = req.params.idOrSlug;
       const share = this.store.getShareById(key) || this.store.getShareBySlug(key);
       if (!share || !share.isActive || isExpired(share)) {
         res.status(404).end();
+        return;
+      }
+      if (share.coverCustomPath && fs.existsSync(share.coverCustomPath)) {
+        res.setHeader('Content-Type', 'image/jpeg');
+        res.setHeader('Cache-Control', 'public, max-age=60, must-revalidate');
+        res.send(fs.readFileSync(share.coverCustomPath));
         return;
       }
       const scan = await scanSharedAlbum(share);
@@ -167,7 +181,7 @@ export class LocalShareServer {
       try {
         const buf = await this.thumbnailer.getImageVariant(share.id, chosen, 'thumb');
         res.setHeader('Content-Type', 'image/jpeg');
-        res.setHeader('Cache-Control', 'public, max-age=300');
+        res.setHeader('Cache-Control', 'public, max-age=60, must-revalidate');
         res.send(buf);
       } catch {
         res.status(500).end();
@@ -611,6 +625,11 @@ export class AdminMediaServer {
       const share = this.store.getShareById(req.params.shareId);
       if (!share) {
         res.status(404).end();
+        return;
+      }
+      if (share.coverCustomPath && fs.existsSync(share.coverCustomPath)) {
+        res.setHeader('Content-Type', 'image/jpeg');
+        res.send(fs.readFileSync(share.coverCustomPath));
         return;
       }
       const scan = await scanSharedAlbum(share);
